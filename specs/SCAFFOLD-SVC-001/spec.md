@@ -1,0 +1,12 @@
+# Feature Specification: SCAFFOLD-SVC-001
+
+## User Scenarios & Testing
+
+## Functional Requirements
+
+## Success Criteria
+- **AC-1**: Scaffold the Catalog Browsing Service (business) per its approved architecture. Technology stack: Java 17+ with Spring Boot (Web MVC/WebFlux, Spring Data) or .NET 8 with ASP.NET Core or Node.js with NestJS and TypeScript, RESTful HTTP/JSON with OpenAPI/Swagger documentation, Relational database (PostgreSQL or MySQL/Aurora) accessed via ORM/mapper (Hibernate/JPA, EF Core, or TypeORM/Prisma), In-memory and/or Redis cache for catalog data (category trees, default listings), Clean/hexagonal architecture with domain model, repositories, DTOs, and application services, Containerization with Docker and orchestration via Kubernetes or a managed PaaS, Observability stack using OpenTelemetry, Prometheus/Grafana, and centralized logging (ELK/EFK or cloud-native). Responsibilities: Expose REST endpoints for browsing the product catalog (products and categories) for web, mobile, and partner clients; Implement application use cases such as GetDefaultProductListing, GetProductsByCategory, and GetCategoryTree using a layered (clean/hexagonal) architecture; Encapsulate domain logic for products, categories, prices (Money), and availability statuses via a rich domain model; Apply pagination, sorting, and sensible defaults for listing endpoints while validating and sanitizing query parameters; Map domain entities and value objects to read-optimized DTOs/ViewModels for listing views without leaking internal structures; Leverage repository abstractions to access the relational catalog database and read-optimized projections (e.g., ProductListView); Integrate with caching (in-memory and/or Redis) to cache category trees and popular/default listings, including cache invalidation hooks; Implement HTTP caching semantics (ETags, Cache-Control) for safe, mostly anonymous catalog endpoints to improve performance; Emit structured logs, metrics, and traces for observability across API, application, and data-access layers; Prepare for future event-driven integration (outbox/events) on catalog changes without exposing those details to API consumers. Ground the generated spec in this service's own C3/C4 diagrams and API spec already on file in Architecture, not just this summary.
+
+## Provenance
+- **Policy version**: `ace-spec-format/v1`
+- **Repository baseline commit**: `cc73073ece7034a4eb4988b7ad2d3a278446b421`
