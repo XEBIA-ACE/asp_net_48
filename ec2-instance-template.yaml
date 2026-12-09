@@ -1,0 +1,178 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >
+  EC2 instance (Amazon Linux 2023) with SSM access only (no SSH),
+  suitable for dev workloads.
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - staging
+      - prod
+    Description: Deployment environment (affects tags).
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedPattern: '^[a-z0-9.]+$'
+    Description: EC2 instance type.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet where the instance will be created.
+  SecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group to attach (no ingress by default).
+  VolumeSizeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 8
+    MaxValue: 1024
+    Description: Root EBS volume size in GiB.
+  ProjectName:
+    Type: String
+    Default: sample-project
+    AllowedPattern: '^[a-zA-Z0-9-]+$'
+    Description: Project name for tagging.
+  IAMInstanceProfileName:
+    Type: String
+    Default: ''
+    Description: >
+      Optional existing IAM instance profile name. Leave empty to have the
+      template create an instance profile and role with SSM access.
+
+Conditions:
+  CreateInstanceProfile: !Equals [!Ref IAMInstanceProfileName, '']
+  IsProd: !Equals [!Ref Environment, 'prod']
+
+Resources:
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Condition: CreateInstanceProfile
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Path: /
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: ManagedBy
+          Value: ace
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Condition: CreateInstanceProfile
+    Properties:
+      Roles:
+        - !Ref InstanceRole
+      Path: /
+
+  InstanceLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/ec2/${ProjectName}/${Environment}"
+      RetentionInDays: !If [IsProd, 30, 7]
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: ManagedBy
+          Value: ace
+
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !If
+        - CreateInstanceProfile
+        - !Ref InstanceProfile
+        - !Ref IAMInstanceProfileName
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds:
+        - !Ref SecurityGroupId
+      Monitoring: !If [IsProd, true, false]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: !Ref VolumeSizeGiB
+            VolumeType: gp3
+            Encrypted: true
+      ImageId: "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}"
+      Tags:
+        - Key: Name
+          Value: !Sub "${ProjectName}-${Environment}-ec2"
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: ManagedBy
+          Value: ace
+      UserData:
+        Fn::Base64:
+          !Sub |
+            #!/bin/bash -x
+            # Install CloudWatch Agent & basic config for system logs
+            dnf install -y amazon-cloudwatch-agent
+
+            cat >/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'EOF'
+            {
+              "logs": {
+                "logs_collected": {
+                  "files": {
+                    "collect_list": [
+                      {
+                        "file_path": "/var/log/messages",
+                        "log_group_name": "${InstanceLogGroup}",
+                        "log_stream_name": "{instance_id}/messages",
+                        "timestamp_format": "%b %d %H:%M:%S"
+                      },
+                      {
+                        "file_path": "/var/log/cloud-init.log",
+                        "log_group_name": "${InstanceLogGroup}",
+                        "log_stream_name": "{instance_id}/cloud-init",
+                        "timestamp_format": "%Y-%m-%dT%H:%M:%S"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            EOF
+
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+              -a fetch-config \
+              -m ec2 \
+              -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json \
+              -s
+
+Outputs:
+  InstanceId:
+    Description: ID of the EC2 instance.
+    Value: !Ref EC2Instance
+    Export:
+      Name: !Sub "${AWS::StackName}-InstanceId"
+
+  InstancePrivateIp:
+    Description: Private IP address of the EC2 instance.
+    Value: !GetAtt EC2Instance.PrivateIp
+    Export:
+      Name: !Sub "${AWS::StackName}-InstancePrivateIp"
+
+  InstanceArn:
+    Description: ARN of the EC2 instance.
+    Value: !Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${EC2Instance}"
+    Export:
+      Name: !Sub "${AWS::StackName}-InstanceArn"
